@@ -1,0 +1,2 @@
+{"timestamp": 1787312555.064847, "claim_id": "string", "decision": "DENY", "decided_by": "rules_engine", "confidence": 1.0, "guardrail_flags": [], "latency_ms": 0.0}
+{"timestamp": 1787312562.9784973, "claim_id": "string", "decision": "DENY", "decided_by": "rules_engine", "confidence": 1.0, "guardrail_flags": [], "latency_ms": 0.0}

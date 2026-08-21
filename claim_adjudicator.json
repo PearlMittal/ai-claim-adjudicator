@@ -1,0 +1,117 @@
+{
+  "title": "AI Claim Adjudicator",
+  "uid": "claim-adjudicator",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-6h", "to": "now" },
+  "tags": ["claim-adjudicator"],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Decisions per minute, by outcome",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (decision) (rate(claim_adjudicator_decisions_total[5m])) * 60",
+          "legendFormat": "{{decision}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Decisions by who decided (rules / LLM / guardrail override)",
+      "type": "piechart",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (decided_by) (claim_adjudicator_decisions_total)",
+          "legendFormat": "{{decided_by}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Guardrail override rate",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(claim_adjudicator_guardrail_overrides_total[15m])) * 60",
+          "legendFormat": "overrides/min"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "id": 4,
+      "title": "LLM call failure rate",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 8 },
+      "datasource": { "type": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(claim_adjudicator_llm_call_failures_total[15m])) * 60",
+          "legendFormat": "failures/min"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.1 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Guardrail flags raised, by type",
+      "type": "bargauge",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (flag) (claim_adjudicator_guardrail_flags_total)",
+          "legendFormat": "{{flag}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Adjudication latency, p95 by decision layer",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, decided_by) (rate(claim_adjudicator_adjudication_latency_seconds_bucket[5m])))",
+          "legendFormat": "{{decided_by}} p95"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 7,
+      "title": "Median confidence, by decision",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (le, decision) (rate(claim_adjudicator_confidence_bucket[15m])))",
+          "legendFormat": "{{decision}} median confidence"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "max": 1, "min": 0 } }
+    }
+  ]
+}

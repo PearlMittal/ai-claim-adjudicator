@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AI Claim Adjudicator — Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1420; --card: #171d2e; --border: #2a3348; --text: #e6e9f0;
+    --muted: #8b93a7; --approve: #3ecf8e; --deny: #e5484d; --escalate: #f5a623;
+    --accent: #6e8ffb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); padding: 24px;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+  .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+  .topbar input {
+    background: var(--card); border: 1px solid var(--border); color: var(--text);
+    padding: 8px 10px; border-radius: 6px; font-size: 13px; width: 260px;
+  }
+  .topbar button {
+    background: var(--accent); border: none; color: white; padding: 8px 14px;
+    border-radius: 6px; font-size: 13px; cursor: pointer;
+  }
+  .status { font-size: 12px; padding: 4px 10px; border-radius: 12px; }
+  .status.ok { background: rgba(62,207,142,0.15); color: var(--approve); }
+  .status.err { background: rgba(229,72,77,0.15); color: var(--deny); }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px;
+  }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .card .value { font-size: 28px; font-weight: 600; margin-top: 6px; }
+  .card .value.approve { color: var(--approve); }
+  .card .value.deny { color: var(--deny); }
+  .card .value.escalate { color: var(--escalate); }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; }
+  .chart-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .chart-card h3 { margin: 0 0 12px; font-size: 14px; color: var(--muted); font-weight: 500; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; }
+  .pill { padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+  .pill.APPROVE { background: rgba(62,207,142,0.15); color: var(--approve); }
+  .pill.DENY { background: rgba(229,72,77,0.15); color: var(--deny); }
+  .pill.ESCALATE { background: rgba(245,166,35,0.15); color: var(--escalate); }
+  .flag-tag {
+    display: inline-block; background: rgba(245,166,35,0.12); color: var(--escalate);
+    border-radius: 4px; padding: 1px 6px; font-size: 11px; margin: 1px 2px 1px 0;
+  }
+  .section-title { font-size: 14px; color: var(--muted); margin: 24px 0 10px; }
+</style>
+</head>
+<body>
+
+<h1>AI Claim Adjudicator — Monitoring</h1>
+<div class="sub">Zero-infrastructure dashboard. Polls <code>/metrics/summary</code> directly. For historical trends/alerting, use the Grafana stack in <code>docker-compose.yml</code> instead.</div>
+
+<div class="topbar">
+  <input id="apiBase" value="http://localhost:8000" placeholder="API base URL" />
+  <button onclick="refresh()">Reconnect</button>
+  <span id="status" class="status err">not connected</span>
+</div>
+
+<div class="grid">
+  <div class="card"><div class="label">Total decisions</div><div class="value" id="total">—</div></div>
+  <div class="card"><div class="label">Approved</div><div class="value approve" id="approve">—</div></div>
+  <div class="card"><div class="label">Denied</div><div class="value deny" id="deny">—</div></div>
+  <div class="card"><div class="label">Escalated</div><div class="value escalate" id="escalate">—</div></div>
+</div>
+<div class="grid">
+  <div class="card"><div class="label">Avg confidence</div><div class="value" id="avgConf">—</div></div>
+  <div class="card"><div class="label">Guardrail overrides</div><div class="value escalate" id="overrides">—</div></div>
+  <div class="card"><div class="label">LLM call failures</div><div class="value deny" id="llmFailures">—</div></div>
+  <div class="card"><div class="label">Uptime</div><div class="value" id="uptime">—</div></div>
+</div>
+
+<div class="charts">
+  <div class="chart-card"><h3>Decisions by outcome</h3><canvas id="decisionChart" height="180"></canvas></div>
+  <div class="chart-card"><h3>Decided by (rules / LLM / guardrail override)</h3><canvas id="decidedByChart" height="180"></canvas></div>
+</div>
+
+<div class="section-title">Guardrail flags raised</div>
+<div class="chart-card">
+  <table><thead><tr><th>Flag</th><th>Count</th></tr></thead><tbody id="flagsBody"><tr><td colspan="2">—</td></tr></tbody></table>
+</div>
+
+<div class="section-title">Recent decisions</div>
+<div class="chart-card">
+  <table>
+    <thead><tr><th>Claim ID</th><th>Decision</th><th>Decided by</th><th>Confidence</th><th>Flags</th><th>Latency</th></tr></thead>
+    <tbody id="recentBody"><tr><td colspan="6">—</td></tr></tbody>
+  </table>
+</div>
+
+<script>
+let decisionChart, decidedByChart;
+let apiBase = document.getElementById('apiBase').value;
+
+function fmtUptime(s) {
+  if (s == null) return '—';
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m ${Math.floor(s % 60)}s`;
+}
+
+function setStatus(ok, msg) {
+  const el = document.getElementById('status');
+  el.className = 'status ' + (ok ? 'ok' : 'err');
+  el.textContent = msg;
+}
+
+function upsertBarChart(existing, canvasId, labels, data, colors) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  if (existing) {
+    existing.data.labels = labels;
+    existing.data.datasets[0].data = data;
+    existing.data.datasets[0].backgroundColor = colors;
+    existing.update();
+    return existing;
+  }
+  return new Chart(ctx, {
+    type: 'bar',
+    data: { labels, datasets: [{ data, backgroundColor: colors, borderRadius: 4 }] },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#8b93a7' }, grid: { display: false } },
+        y: { ticks: { color: '#8b93a7' }, grid: { color: '#2a3348' }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+const DECISION_COLORS = { APPROVE: '#3ecf8e', DENY: '#e5484d', ESCALATE: '#f5a623' };
+const DECIDEDBY_COLORS = ['#6e8ffb', '#9b6efb', '#f5a623', '#e5484d'];
+
+async function refresh() {
+  apiBase = document.getElementById('apiBase').value.replace(/\/$/, '');
+  try {
+    const res = await fetch(apiBase + '/metrics/summary');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    setStatus(true, 'connected');
+
+    document.getElementById('total').textContent = d.total_decisions ?? 0;
+    document.getElementById('approve').textContent = d.decision_counts?.APPROVE ?? 0;
+    document.getElementById('deny').textContent = d.decision_counts?.DENY ?? 0;
+    document.getElementById('escalate').textContent = d.decision_counts?.ESCALATE ?? 0;
+    document.getElementById('avgConf').textContent = d.avg_confidence != null ? d.avg_confidence.toFixed(2) : '—';
+    document.getElementById('overrides').textContent = d.decided_by_counts?.guardrail_override ?? 0;
+    document.getElementById('llmFailures').textContent = d.llm_call_failures ?? 0;
+    document.getElementById('uptime').textContent = fmtUptime(d.uptime_seconds);
+
+    const decisionLabels = Object.keys(d.decision_counts || {});
+    decisionChart = upsertBarChart(
+      decisionChart, 'decisionChart', decisionLabels,
+      decisionLabels.map(k => d.decision_counts[k]),
+      decisionLabels.map(k => DECISION_COLORS[k] || '#6e8ffb')
+    );
+
+    const dbLabels = Object.keys(d.decided_by_counts || {});
+    decidedByChart = upsertBarChart(
+      decidedByChart, 'decidedByChart', dbLabels,
+      dbLabels.map(k => d.decided_by_counts[k]),
+      dbLabels.map((_, i) => DECIDEDBY_COLORS[i % DECIDEDBY_COLORS.length])
+    );
+
+    const flagRows = Object.entries(d.guardrail_flag_counts || {});
+    document.getElementById('flagsBody').innerHTML = flagRows.length
+      ? flagRows.map(([flag, n]) => `<tr><td>${flag}</td><td>${n}</td></tr>`).join('')
+      : '<tr><td colspan="2">No guardrail flags raised yet.</td></tr>';
+
+    const recent = d.recent_decisions || [];
+    document.getElementById('recentBody').innerHTML = recent.length
+      ? recent.slice(0, 15).map(r => `
+          <tr>
+            <td>${r.claim_id}</td>
+            <td><span class="pill ${r.decision}">${r.decision}</span></td>
+            <td>${r.decided_by}</td>
+            <td>${r.confidence.toFixed(2)}</td>
+            <td>${(r.guardrail_flags || []).map(f => `<span class="flag-tag">${f.split(':')[0]}</span>`).join('') || '—'}</td>
+            <td>${r.latency_ms}ms</td>
+          </tr>`).join('')
+      : '<tr><td colspan="6">No decisions recorded yet.</td></tr>';
+  } catch (e) {
+    setStatus(false, 'disconnected — ' + e.message + ' (check the API base URL, and that the server is running with CORS enabled)');
+  }
+}
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
